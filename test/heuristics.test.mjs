@@ -21,6 +21,7 @@ import {
   needsBrowser,
   parseTabLines,
   parseToolJson,
+  playwrightMcpCli,
   resolveConfig,
   resolvePath,
   searchUrl,
@@ -179,6 +180,18 @@ const hadJournal = existsSync(journal)
 bridge.log('one event')
 check(bridge.recentNotes(1)[0].endsWith('one event'), 'a logged event is offered to the error text')
 if (!hadJournal) rmSync(journal, { force: true })
+
+// The server binary is located the way Node locates a dependency, because the profile installs
+// this plugin with pnpm, where dependencies sit next to the package and not inside it — a path
+// spliced onto the plugin directory resolves only in a flat install. Without an install in this
+// working tree there is nothing to resolve, and that is reported rather than asserted.
+let cli = null
+try {
+  cli = playwrightMcpCli()
+} catch {
+  console.log('note: @playwright/mcp is not installed here, the CLI location was not checked')
+}
+if (cli !== null) check(existsSync(cli), `the located playwright-mcp CLI exists: ${cli}`)
 
 console.log(`==== unit: ${checks} checks, failures=${failures} ====`)
 process.exit(failures ? 1 : 0)

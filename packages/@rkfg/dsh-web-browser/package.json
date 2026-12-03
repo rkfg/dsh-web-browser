@@ -1,6 +1,6 @@
 {
   "name": "@rkfg/dsh-web-browser",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Web layer for DeepSeek Harness through your real Chrome: Google search and page reading for web_search and web_fetch, plus the same browser as interactive MCP tools.",
   "keywords": [
