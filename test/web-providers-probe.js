@@ -77,11 +77,18 @@ export async function apply(ctx) {
   // exists by now: the providers above only appear once the plugin has run.
   let endpoint = 'not probed'
   let lanes = 'not probed'
+  let tokenSource = 'not probed'
   if (process.env.DSH_PROBE_BRIDGE) {
     try {
       const bridge = (await import(process.env.DSH_PROBE_BRIDGE)).getBridge({})
       endpoint = bridge.endpoint
       lanes = String(bridge.laneLimit)
+      // Resolving the token exercises the credentials seam the plugin wired, and only the source
+      // is reported — the value never leaves the store on its way into the contour output.
+      if (process.env.DSH_PROBE_TOKEN) {
+        await bridge.resolveToken()
+        tokenSource = bridge.status().extensionToken
+      }
     } catch (error) {
       endpoint = `unavailable: ${String(error?.message || error).slice(0, 80)}`
     }
@@ -108,6 +115,7 @@ export async function apply(ctx) {
   console.log(`${SEARCH_ID} search call: ${searchCall}`)
   console.log(`endpoint: ${endpoint}`)
   console.log(`lanes: ${lanes}`)
+  console.log(`extension token: ${tokenSource}`)
   console.log(`playwright-mcp servers under this harness: ${spawned}`)
   console.log('================')
   process.exit(0)

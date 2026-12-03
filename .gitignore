@@ -7,8 +7,7 @@ packages/*/node_modules/
 *.bak-*
 *.log
 
-# the extension token is a secret, and the browser drops its own artifacts next to the plugin
-.token
+# the browser drops its own artifacts next to the plugin
 mounted.json
 .output/
 *.png

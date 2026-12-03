@@ -113,11 +113,14 @@ run_profile basetest DSH_PROBE_EXPECT_UNAVAILABLE=0
 
 echo
 echo "### plugintest: bundle form, autostart and search switched off through the environment"
-run_profile plugintest DSH_BROWSER_AUTOSTART=0 DSH_BROWSER_SEARCH=0 DSH_BROWSER_MCP_PORT=8941 DSH_PROBE_EXPECT_UNAVAILABLE=1 "DSH_PROBE_BRIDGE=file://$profiles/plugintest/node_modules/@rkfg/dsh-web-browser/bridge.mjs"
+# DSH_PROBE_TOKEN asks the mounted bridge where it found the token. This composition has no
+# credentials store, so the environment is the only source — the optional seam has to degrade to
+# it rather than hold the entry back. The token value itself is never printed.
+run_profile plugintest DSH_BROWSER_AUTOSTART=0 DSH_BROWSER_SEARCH=0 DSH_BROWSER_MCP_PORT=8941 DSH_PROBE_EXPECT_UNAVAILABLE=1 DSH_PROBE_TOKEN=1 DSH_BROWSER_EXTENSION_TOKEN=contour-token "DSH_PROBE_BRIDGE=file://$profiles/plugintest/node_modules/@rkfg/dsh-web-browser/bridge.mjs"
 
 echo
 echo "### configtest: values from the patch, environment pointing at a different port"
-run_profile configtest DSH_BROWSER_MCP_PORT=9010 DSH_PROBE_EXPECT_UNAVAILABLE=1 "DSH_PROBE_BRIDGE=file://$profiles/configtest/web-browser/bridge.mjs"
+run_profile configtest DSH_BROWSER_MCP_PORT=9010 DSH_PROBE_EXPECT_UNAVAILABLE=1 DSH_PROBE_TOKEN=1 "DSH_PROBE_BRIDGE=file://$profiles/configtest/web-browser/bridge.mjs"
 
 # bundletest is the shape a fresh install leaves behind: the bundle in the profile list and no
 # patch file at all. Whatever the bundle layer fails to insert here, nothing else inserts.
@@ -190,6 +193,14 @@ for line in (
 for line in ('failed to import', 'incompatible with dsh', 'cannot resolve'):
     if line in boot:
         problems.append(f'bundletest: the bundle alone does not boot ({line})')
+
+# The token seam, judged on a running bridge. This composition carries no credentials store, so
+# the environment has to answer and the entry must still mount; with no token at all the bridge
+# says the extension has to be clicked, which is the safe fallback rather than an error.
+if 'extension token: set (environment)' not in bundle:
+    problems.append('plugintest: the environment token was not reported as the source')
+if 'extension token: missing' not in config:
+    problems.append('configtest: with no token the bridge did not ask for a Connect click')
 
 print('no problems' if not problems else '\n'.join(problems))
 sys.exit(1 if problems else 0)

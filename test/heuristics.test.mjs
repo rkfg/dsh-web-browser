@@ -14,6 +14,7 @@ import {
   BrowserBridge,
   DEFAULTS,
   PLUGIN_DIR,
+  TOKEN_RECORD,
   capHtml,
   googleLocale,
   keepResult,
@@ -130,7 +131,7 @@ equal(defaults.maxHtmlBytes, 1_500_000, 'the default page cap is 1500000 bytes')
 equal(defaults.fetchTimeoutMs, 8_000, 'the default quick-fetch timeout is 8000 ms')
 equal(defaults.laneStaggerMs, 400, 'the default lane stagger is 400 ms')
 equal(defaults.acceptLanguage, 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7', 'the default Accept-Language is the shipped one')
-equal(defaults.tokenFile, '.token', 'the default token file is the plugin-relative .token')
+equal(TOKEN_RECORD, 'dsh-web-browser/extension-token', 'the plugin owns one named credentials record for the token')
 equal(defaults.outputDir, '.output', 'the default output directory is the plugin-relative .output')
 
 const fromEnv = resolveConfig({}, { DSH_BROWSER_MCP_PORT: '9010', DSH_BROWSER_AUTOSTART: '0', DSH_BROWSER_SEARCH: '0', DSH_BROWSER_LANES: '2' })
@@ -169,8 +170,39 @@ equal(googleLocale('').hl, 'en', 'an empty Accept-Language falls back to English
 const bridge = new BrowserBridge({ port: 8977, hostName: 'localhost', log: () => {} })
 equal(bridge.endpoint, 'http://localhost:8977/mcp', 'the endpoint carries the configured port')
 equal(bridge.laneLimit, 4, 'the bridge sizes its lanes from the resolved configuration')
-check(bridge.tokenFile.endsWith('/.token'), 'the token file is plugin-relative by default')
 check(bridge.outputDir.endsWith('/.output'), 'the output directory is plugin-relative by default')
+
+// The extension token is a credentials record rather than a file beside the installed package,
+// so the installer layout cannot move it and a reinstall cannot lose it. The environment seeds
+// the record once; after that the record alone answers.
+const tokenKeys = ['DSH_BROWSER_EXTENSION_TOKEN', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN']
+const savedToken = tokenKeys.map((key) => [key, process.env[key]])
+for (const key of tokenKeys) delete process.env[key]
+
+const vault = { value: '' }
+const seeded = new BrowserBridge({
+  log: () => {},
+  readToken: async () => vault.value,
+  storeToken: async (value) => { vault.value = value },
+})
+process.env.DSH_BROWSER_EXTENSION_TOKEN = 'unit-token'
+equal(await seeded.resolveToken(), 'unit-token', 'a token carried by the environment is used')
+delete process.env.DSH_BROWSER_EXTENSION_TOKEN
+equal(vault.value, 'unit-token', 'a token from the environment is written into the record')
+equal(seeded.status().extensionToken, 'set (credentials)', 'status says where the token came from')
+
+const fromRecord = new BrowserBridge({ log: () => {}, readToken: async () => 'from-record' })
+equal(await fromRecord.resolveToken(), 'from-record', 'without the environment the record answers')
+equal(fromRecord.status().extensionToken, 'set (credentials)', 'a stored token is reported as stored')
+
+const withoutSource = new BrowserBridge({ log: () => {} })
+equal(await withoutSource.resolveToken(), '', 'with neither source there is no token')
+check(withoutSource.status().extensionToken.startsWith('missing'), 'status asks for a Connect click when no token exists')
+
+for (const [key, value] of savedToken) {
+  if (value !== undefined) process.env[key] = value
+  else delete process.env[key]
+}
 check(bridge.status().lanes === '0/4', 'the status reports the lane pool as empty before any work')
 check(bridge.recentNotes(2).length === 0, 'a fresh bridge has no events to report')
 // A logged event reaches the error text, and the journal it writes next to the plugin is a

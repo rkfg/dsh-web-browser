@@ -32,7 +32,7 @@
  */
 
 import z from '@deepseek-ai/schemastery'
-import { getBridge, bridgeLogLines, needsBrowser, capHtml, resolveConfig, SEARCH_PROVIDER_ID, FETCH_PROVIDER_ID } from './bridge.mjs'
+import { getBridge, bridgeLogLines, needsBrowser, capHtml, resolveConfig, TOKEN_RECORD, SEARCH_PROVIDER_ID, FETCH_PROVIDER_ID } from './bridge.mjs'
 
 /** Plugin name for the loader. */
 export const name = 'web-browser'
@@ -51,7 +51,6 @@ const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l
  * @typedef {Object} Config
  * @property {number} [port]
  * @property {string} [hostName]
- * @property {string} [tokenFile]
  * @property {string} [outputDir]
  * @property {boolean} [autostart]
  * @property {boolean} [searchEnabled]
@@ -75,7 +74,6 @@ const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l
 export const Config = z.object({
   port: z.natural().description('Port of the playwright-mcp server the bridge owns.'),
   hostName: z.string().description('Host name in the server URL; the server compares the Host header in full.'),
-  tokenFile: z.string().description('File holding the extension token (chmod 600), relative to the plugin when not absolute.'),
   outputDir: z.string().description('Where the server writes its tool files, relative to the plugin when not absolute.'),
   autostart: z.boolean().description('Start the MCP server when the plugin is mounted; the browser itself is only touched by the first action.'),
   searchEnabled: z.boolean().description('Offer the browser-google search provider at all.'),
@@ -113,6 +111,20 @@ export function apply(ctx, config = {}) {
   // Resolved once: Config wins, then DSH_BROWSER_*, then the defaults in bridge.mjs. The bridge
   // singleton is created from these values, and everything below reads the same object.
   const options = resolveConfig(config)
+  // The extension token is a binding secret, so it is not a field of this row: it lives in the
+  // credentials record this plugin owns, read before the server is spawned. The seam is optional
+  // — a composition without a credentials store keeps the environment as its only source — so it
+  // is taken with `ctx.get` rather than declared in `inject`, which would hold the whole entry
+  // back and take the web providers with it.
+  const store = ctx.get('credentials')
+  const bridgeOptions = {
+    ...options,
+    readToken: store ? async () => (await store.readRecord(TOKEN_RECORD))?.payload?.token ?? '' : null,
+    storeToken: store
+      ? (value) => store.modifyRecord(TOKEN_RECORD, (current) =>
+        current?.payload?.token === value ? undefined : { kind: 'grant', payload: { token: value } })
+      : null,
+  }
   let log = () => {}
   const debug = options.debug
     ? (line, at) => console.error(`  [plainFetch] ${line} · ${Date.now() - at} ms`)
@@ -131,7 +143,7 @@ export function apply(ctx, config = {}) {
     },
     async search(request, signal) {
       const limit = Math.max(1, Math.min(request.maxResults ?? 10, 20))
-      const bridge = getBridge({ ...options, log })
+      const bridge = getBridge({ ...bridgeOptions, log })
       let result
       try {
         result = await bridge.googleSearch(request.query, limit, signal)
@@ -220,7 +232,7 @@ export function apply(ctx, config = {}) {
         log(`the plain fetch did not do (${url}): ${error.message}`)
       }
 
-      const bridge = getBridge({ ...options, log })
+      const bridge = getBridge({ ...bridgeOptions, log })
       const page = await bridge.renderHtml(url, signal)
       const capped = capHtml(page.html || '', options.maxHtmlBytes)
       if (!capped.html && !page.text) {
@@ -255,11 +267,11 @@ export function apply(ctx, config = {}) {
   // while the browser (the extension) is only touched by the first real action. On a harness
   // restart the live server is taken over, so the browser session is not broken.
   if (options.autostart) {
-    getBridge({ ...options, log })
+    getBridge({ ...bridgeOptions, log })
       .ensure()
       .catch((error) => log(`the browser server did not start: ${error.message}`))
   }
   log(
-    `browser web layer: search ${SEARCH_PROVIDER_ID} (Google through your Chrome), reading ${FETCH_PROVIDER_ID}; the interactive tools are the same server on ${getBridge({ ...options }).endpoint}`,
+    `browser web layer: search ${SEARCH_PROVIDER_ID} (Google through your Chrome), reading ${FETCH_PROVIDER_ID}; the interactive tools are the same server on ${getBridge({ ...bridgeOptions }).endpoint}`,
   )
 }

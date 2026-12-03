@@ -41,6 +41,13 @@ export const PLUGIN_DIR = fileURLToPath(new URL('.', import.meta.url))
 const requireFromPlugin = createRequire(import.meta.url)
 
 /**
+ * The credentials record that holds the extension authorization token. Records are addressed
+ * `<owner>/<id>`; the token is a binding secret, so it lives in the credentials store rather than
+ * in the plugin's configuration or in a file beside the installed package.
+ */
+export const TOKEN_RECORD = 'dsh-web-browser/extension-token'
+
+/**
  * The playwright-mcp CLI to spawn. The package publishes `cli.js` as its bin but keeps it out
  * of its `exports` map, so the package is located through its manifest and the bin name is read
  * from there. Splicing a path inside the plugin directory instead only works for a flat install:
@@ -56,14 +63,12 @@ export function playwrightMcpCli() {
 
 /**
  * Built-in defaults, i.e. the third and last level of the priority chain
- * `Config` → `DSH_BROWSER_*` → `DEFAULTS`. `tokenFile` and `outputDir` are resolved against
- * `PLUGIN_DIR` when written as a relative name, so the defaults are `<plugin dir>/.token` and
- * `<plugin dir>/.output`.
+ * `Config` → `DSH_BROWSER_*` → `DEFAULTS`. `outputDir` is resolved against `PLUGIN_DIR` when
+ * written as a relative name, so the default is `<plugin dir>/.output`.
  */
 export const DEFAULTS = {
   port: 8931,
   hostName: 'localhost',
-  tokenFile: '.token',
   outputDir: '.output',
   autostart: true,
   searchEnabled: true,
@@ -112,7 +117,6 @@ export const DEFAULTS = {
 const ENV_KEYS = {
   port: 'DSH_BROWSER_MCP_PORT',
   hostName: 'DSH_BROWSER_MCP_HOSTNAME',
-  tokenFile: 'DSH_BROWSER_TOKEN_FILE',
   outputDir: 'DSH_BROWSER_OUTPUT_DIR',
   autostart: 'DSH_BROWSER_AUTOSTART',
   searchEnabled: 'DSH_BROWSER_SEARCH',
@@ -458,8 +462,9 @@ export function pageExtractor() {
 
 export class BrowserBridge {
   /**
-   * @param options - resolved configuration; see `resolveConfig` and `DEFAULTS`. The keys
-   *   `log` (a sink for bridge events) and `outputDir`/`tokenFile` (paths) are read here.
+   * @param options - resolved configuration; see `resolveConfig` and `DEFAULTS`. Besides the
+   *   config, two callbacks reach the credentials store: `readToken` resolves the stored token or
+   *   an empty string, `storeToken` writes one. `log` is a sink for bridge events.
    */
   constructor(options = {}) {
     const config = resolveConfig(options)
@@ -499,8 +504,11 @@ export class BrowserBridge {
     this.logsPath = `${PLUGIN_DIR}.bridge.log`
     /** Where the server writes its tool files (snapshots, evaluate results). */
     this.outputDir = resolvePath(config.outputDir)
-    /** Where the extension token file lives when the environment does not carry a token. */
-    this.tokenFile = resolvePath(config.tokenFile)
+    /** The credentials store, reached through the plugin: reading and writing the one record. */
+    this.readToken = options.readToken ?? null
+    this.storeToken = options.storeToken ?? null
+    /** Where the token came from, reported by `status()`; unknown until `resolveToken` runs. */
+    this.tokenSource = null
     this.logTail = []
     this.lastConnectError = null
     try {
@@ -677,17 +685,36 @@ export class BrowserBridge {
   }
 
   /**
-   * Extension authorization token: `DSH_BROWSER_EXTENSION_TOKEN` /
-   * `PLAYWRIGHT_MCP_EXTENSION_TOKEN`, or the token file (chmod 600) next to the plugin.
+   * The extension authorization token: `DSH_BROWSER_EXTENSION_TOKEN` /
+   * `PLAYWRIGHT_MCP_EXTENSION_TOKEN` first, then the credentials record this plugin owns. A token
+   * that came from the environment is written into that record, so an operator sets it once and
+   * the profile keeps working after the variable is gone.
+   * @returns the token, or an empty string when the extension has to be connected by hand.
    */
-  extensionToken() {
+  async resolveToken() {
     if (this.token !== undefined) return this.token
-    this.token = process.env.DSH_BROWSER_EXTENSION_TOKEN || process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN || ''
-    if (!this.token) {
+    const fromEnvironment = process.env.DSH_BROWSER_EXTENSION_TOKEN || process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN || ''
+    if (fromEnvironment) {
+      this.token = fromEnvironment
+      this.tokenSource = 'environment'
+      if (this.storeToken !== null) {
+        try {
+          await this.storeToken(fromEnvironment)
+          this.tokenSource = 'credentials'
+        } catch (error) {
+          this.log(`could not store the extension token: ${error.message}`)
+        }
+      }
+      return this.token
+    }
+    this.token = ''
+    this.tokenSource = 'none'
+    if (this.readToken !== null) {
       try {
-        this.token = readFileSync(this.tokenFile, 'utf8').trim()
-      } catch {
-        this.token = ''
+        this.token = (await this.readToken()) || ''
+        if (this.token) this.tokenSource = 'credentials'
+      } catch (error) {
+        this.log(`could not read the extension token: ${error.message}`)
       }
     }
     return this.token
@@ -701,7 +728,8 @@ export class BrowserBridge {
       lanes: `${this.lanes.filter((lane) => lane.client).length}/${this.laneLimit}`,
       endpoint: this.endpoint,
       tools: this.toolSchemas.size,
-      extensionToken: this.extensionToken() ? 'set' : 'missing (a Connect click in Chrome is required)',
+      extensionToken: this.token === undefined ? 'not read yet'
+        : this.token ? `set (${this.tokenSource})` : 'missing (a Connect click in Chrome is required)',
       lastConnectError: this.lastConnectError,
       logFile: this.logsPath,
     }
@@ -742,6 +770,7 @@ export class BrowserBridge {
   }
 
   async #spawnServer() {
+    const token = await this.resolveToken()
     const args = [
       this.cliPath,
       '--extension',
@@ -767,7 +796,7 @@ export class BrowserBridge {
         ...process.env,
         // The token from the extension popup: when the server sends the same token, the extension
         // connects by itself, without a Connect click.
-        ...(this.extensionToken() ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: this.extensionToken() } : {}),
+        ...(token ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: token } : {}),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })

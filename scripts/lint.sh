@@ -44,9 +44,8 @@ sys.exit(1 if problems else 0)
 PARSE
 [[ $? -ne 0 ]] && status=1
 
-# A secret and a debugging artifact have both been committed by accident before. `.token` holds
-# the extension token, and the browser drops screenshots, dumps and its own log next to the
-# plugin, where a careless `git add -A` finds them.
+# A debugging artifact has been committed by accident before: the browser drops screenshots,
+# dumps and its own log next to the plugin, where a careless `git add -A` finds them.
 echo
 echo "### secrets and artifacts in the tree"
 python3 - "$root" <<'JUNK'
@@ -54,7 +53,7 @@ import fnmatch, pathlib, sys
 
 root = pathlib.Path(sys.argv[1])
 skip = {'.git', '.dsh-test', 'node_modules'}
-patterns = ['.token', 'mounted.json', '*.log', '*.bak-*', '*.png', '*.jpeg', '*.jpg', '*.out']
+patterns = ['mounted.json', '*.log', '*.bak-*', '*.png', '*.jpeg', '*.jpg', '*.out']
 problems = []
 for path in sorted(root.rglob('*')):
     if not path.is_file() or skip & set(path.parts):

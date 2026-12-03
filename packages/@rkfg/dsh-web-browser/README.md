@@ -84,7 +84,6 @@ Every field is optional, none is live-edited, and all of them need a restart. A 
 |---|---|---|---|
 | `port` | `8931` | `DSH_BROWSER_MCP_PORT` | port of the playwright-mcp server the bridge owns |
 | `hostName` | `localhost` | `DSH_BROWSER_MCP_HOSTNAME` | host name in the server URL; the server compares the `Host` header in full, port included |
-| `tokenFile` | `.token` (plugin-relative) | `DSH_BROWSER_TOKEN_FILE` | file holding the extension token, mode 600 |
 | `outputDir` | `.output` (plugin-relative) | `DSH_BROWSER_OUTPUT_DIR` | where the server writes its tool files; point it elsewhere when the bridge takes over a server started from another directory |
 | `autostart` | `true` | `DSH_BROWSER_AUTOSTART` | start the MCP server when the plugin is mounted. The browser itself is only touched by the first real action |
 | `searchEnabled` | `true` | `DSH_BROWSER_SEARCH` | offer the `browser-google` search provider at all |
@@ -114,11 +113,14 @@ The bridge reads it in this order:
 
 1. `DSH_BROWSER_EXTENSION_TOKEN`,
 2. `PLAYWRIGHT_MCP_EXTENSION_TOKEN` (the variable the extension itself documents),
-3. the `tokenFile` — by default `.token` next to the installed plugin, mode `600`.
+3. the credentials record `dsh-web-browser/extension-token`, where the plugin keeps the token.
+
+A token that arrived through the environment is written into that record, so pairing the browser
+once with the variable set covers every later start.
 
 Where it comes from: open the «Playwright Extension» popup in Chrome; it shows the token the server expects. Copy it once. When the token matches, the extension connects by itself; when it does not, the connection waits for a **Connect** click in that popup — a safe fallback, and the reason a missing token is not fatal.
 
-The token is never printed, never written to the bridge log, and never sent anywhere but the local relay on `127.0.0.1`. `.token` is in the repository's `.gitignore` for a reason: a copy of it in a repository is a copy of your browser.
+The token is never printed, never written to the bridge log, and never sent anywhere but the local relay on `127.0.0.1`. It lives in the profile's credentials store rather than beside the installed package, so neither a reinstall nor a different installer layout moves it or loses it — and a copy of it in a repository is still a copy of your browser.
 
 The server binds `127.0.0.1` only and checks the `Host` header (`--allowed-hosts`), so another machine cannot use the relay. Anything on this machine that can reach the port can drive the browser — that is the trust model of a real browser, and it is why the port is configurable.
 
