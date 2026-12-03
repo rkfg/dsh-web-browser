@@ -41,37 +41,23 @@ A page on your real tab can take a navigation over: Google appends `sei=` and re
 ## Install
 
 ```bash
-dsh plugin --profile web add @rkfg/dsh-web-browser@0.1.0
+dsh plugin --profile web add @rkfg/dsh-web-browser
 ```
 
 Then restart the profile. Adding an entry and changing module code always need a restart; so does every field of the plugin's `Config`, because the MCP server is spawned once with the port and the timeout it was given.
 
-The package carries a bundle patch layer, so installing it inserts its own entry — no `cordis.patch.yml` edit is required for the plugin itself. Two rows stay with the profile, and both have to name the port the plugin listens on:
+The bundle patch layer inserts both rows a working install needs — the plugin entry, and the `@deepseek-ai/dsh-mcp-client` row that hands the same server to the harness as the `mcp__browser__*` tools. On the default port there is nothing to write in `cordis.patch.yml`.
 
-```yaml
-# The same browser server as interactive tools. failOnStartupError keeps the profile booting
-# while the Chrome extension has not connected yet.
-- insert:
-    - id: mcp-playwright
-      name: "@deepseek-ai/dsh-mcp-client"
-      config:
-        serverName: browser
-        transport: streamable-http
-        url: http://localhost:8931/mcp
-        failOnStartupError: false
-        toolCallTimeoutMs: 180000
+Two situations still need a row, and `scripts/install.sh` prints them with your values filled in:
 
-# Which provider answers web_search and web_fetch.
-- id: web
-  name: "@deepseek-ai/dsh-web"
-  config:
-    searchProvider: browser-google
-    fetchProvider: browser-rendered
+```bash
+./scripts/install.sh --port 9137        # the bridge answers on another port
+./scripts/install.sh --keep-existing    # the profile already carries its own client row
 ```
 
-`scripts/install.sh --port <port>` prints both rows with your port already filled in.
+**A profile that already carries its own client for this server has to drop it or switch the bundle's row off.** One `serverName` is reserved once per scope, so two rows naming `browser` fail at load rather than quietly shadowing each other.
 
-**Why the choice has to be written down.** The base profile registers its own search and fetch providers. Once this plugin adds two more, the registry holds several usable ones, and `dsh-tool-web` refuses to guess:
+**Why the provider choice is not written here.** The base profile registers its own search and fetch providers. Once this plugin adds two more, the registry holds several usable ones, and `dsh-tool-web` refuses to guess:
 
 ```text
 multiple usable web providers are registered (deepseek-search-api, browser-google); configure one explicitly

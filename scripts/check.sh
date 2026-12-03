@@ -44,6 +44,9 @@ make_profile() {
 make_profile basetest '@deepseek-ai/dsh-base' '@deepseek-ai/dsh-headless'
 make_profile plugintest '@deepseek-ai/dsh-base' '@deepseek-ai/dsh-headless' '@rkfg/dsh-web-browser'
 make_profile configtest '@deepseek-ai/dsh-base' '@deepseek-ai/dsh-headless'
+# bundletest is the shape a fresh install leaves behind: the bundle in the profile list and an
+# empty patch file. Whatever the bundle layer does not insert here, nobody inserts.
+make_profile bundletest '@deepseek-ai/dsh-base' '@deepseek-ai/dsh-headless' '@rkfg/dsh-web-browser'
 
 # plugintest is the bundle form: the package as npm would lay it out, so its own patch layer is
 # what inserts the entry and the profile only carries values. This is the row users copy.
@@ -116,15 +119,28 @@ echo
 echo "### configtest: values from the patch, environment pointing at a different port"
 run_profile configtest DSH_BROWSER_MCP_PORT=9010 DSH_PROBE_EXPECT_UNAVAILABLE=1 "DSH_PROBE_BRIDGE=file://$profiles/configtest/web-browser/bridge.mjs"
 
+# bundletest is the shape a fresh install leaves behind: the bundle in the profile list and no
+# patch file at all. Whatever the bundle layer fails to insert here, nothing else inserts.
+echo
+echo "### bundletest: the bundle alone, no profile rows"
+run_profile bundletest DSH_BROWSER_AUTOSTART=0 > /dev/null
+
+# The dump is the cheapest way to see the rows as the loader sees them, with the layer that
+# contributed each one named — which is the claim the README makes about a fresh install.
+echo
+echo "### composition: the bundle layer inserts the MCP client row"
+(cd "$DSH_HOME/run" && dsh --profile bundletest --dump-config) > "$DSH_HOME/bundletest-dump.txt" 2>&1
+sed -n '/# == @rkfg\/dsh-web-browser/,/^# ==/p' "$DSH_HOME/bundletest-dump.txt" | head -14
+
 # The dump above is for the eye; the list below is what makes the contour red or green. Every
 # expectation is a line a probe has to print, so a silent regression in the entry or in the
 # registry wiring cannot pass by nobody noticing that the output changed.
 echo
 echo "### expectations"
-python3 - "$DSH_HOME/basetest.txt" "$DSH_HOME/plugintest.txt" "$DSH_HOME/configtest.txt" <<'EXPECT'
+python3 - "$DSH_HOME/basetest.txt" "$DSH_HOME/plugintest.txt" "$DSH_HOME/configtest.txt" "$DSH_HOME/bundletest-dump.txt" "$DSH_HOME/bundletest.txt" <<'EXPECT'
 import pathlib, sys
 
-baseline, bundle, config = (pathlib.Path(path).read_text() for path in sys.argv[1:4])
+baseline, bundle, config, dump, boot = (pathlib.Path(path).read_text() for path in sys.argv[1:6])
 must_not = [
     # the contour without the plugin must not see our providers
     ('baseline', baseline, 'browser-google registered: true'),
@@ -158,6 +174,22 @@ if 'endpoint: http://localhost:9010/mcp' in config:
     problems.append('configtest: the environment port won over the patch config')
 if 'lanes: 2' not in config:
     problems.append('configtest: the lane count did not come from the patch config (2 expected)')
+
+# The rows a fresh install gets from the bundle alone, because the README promises the profile
+# needs no edit. The values are asserted, not just the ids: the tool names the model sees are a
+# function of `serverName`, and a row pointing at another port is dead without saying so.
+for line in (
+    '- id: web-browser\n  name: \'@rkfg/dsh-web-browser\'',
+    '- id: web-browser-mcp\n  name: \'@deepseek-ai/dsh-mcp-client\'',
+    'serverName: browser',
+    'url: http://localhost:8931/mcp',
+    'failOnStartupError: false',
+):
+    if line not in dump:
+        problems.append(f'bundletest dump: the bundle layer does not insert {line!r}')
+for line in ('failed to import', 'incompatible with dsh', 'cannot resolve'):
+    if line in boot:
+        problems.append(f'bundletest: the bundle alone does not boot ({line})')
 
 print('no problems' if not problems else '\n'.join(problems))
 sys.exit(1 if problems else 0)
