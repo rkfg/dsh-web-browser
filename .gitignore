@@ -1,0 +1,20 @@
+# local verification contour: profiles, fixtures, logs
+.dsh-test/
+
+# install artifacts
+node_modules/
+packages/*/node_modules/
+*.bak-*
+*.log
+
+# the extension token is a secret, and the browser drops its own artifacts next to the plugin
+.token
+mounted.json
+.output/
+*.png
+*.jpeg
+
+# The harness CLI is a development dependency of this workspace, and the contour runs the copy it
+# resolves to. The lockfile is what makes "the same version" mean "the same code": the harness
+# pulls over six hundred transitive packages, all of them resolved by range. So package-lock.json
+# is committed on purpose, and CI runs `npm ci` against it.

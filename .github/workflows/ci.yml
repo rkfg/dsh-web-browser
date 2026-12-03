@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+# The contour neither pushes nor publishes: the token it is handed should not be able to.
+permissions:
+  contents: read
+
+jobs:
+  contour:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      # The contour runs the harness CLI this workspace pins as a devDependency, from
+      # node_modules/.bin: the lockfile fixes every transitive package and its integrity hash, so
+      # a green run describes the same tree a release run will see.
+      - name: Install the pinned dependency tree
+        run: npm ci
+
+      - name: Syntax, manifest and patch-layer checks
+        run: bash scripts/lint.sh
+
+      # No live browser: the contour asserts the heuristics and boots an isolated harness profile
+      # in which the entry must activate and register both web providers.
+      - name: Headless contour (heuristics plus an isolated profile)
+        run: bash scripts/check.sh

@@ -1,0 +1,62 @@
+name: publish
+
+# A version tag is the release trigger: push v0.1.0 and the package goes to npm.
+# No npm token is used — the job authenticates with OIDC (npm trusted publishing), which also
+# produces provenance attestations for the published tarball.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # A tag push alone must not be enough to ship code. The environment carries the
+    # required-reviewer gate and the audit log, and its name is the claim the npm trusted
+    # publisher should require — a workflow that does not declare it then cannot publish.
+    environment: npm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          cache: npm
+
+      # The harness CLI is a development dependency of this workspace, and the contour runs the
+      # copy the lockfile pinned: over six hundred transitive packages, each with its integrity
+      # hash. Resolving them again per run would let a compromised release reach a job that holds
+      # the OIDC token for npm.
+      - name: Install the pinned dependency tree
+        run: npm ci
+
+      - name: Run the contour before publishing
+        run: |
+          bash scripts/lint.sh
+          bash scripts/check.sh
+
+      # The tag must name the version being published: a mismatch would push a tarball no tag
+      # points at, and npm versions cannot be reused.
+      - name: Tag matches the package version
+        run: |
+          node -e '
+            const fs = require("fs")
+            const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "")
+            const file = "packages/@rkfg/dsh-web-browser/package.json"
+            const version = JSON.parse(fs.readFileSync(file, "utf8")).version
+            if (version !== tag) {
+              console.error(`${file}: version ${version} does not match the tag v${tag}`)
+              process.exit(1)
+            }
+            console.log(`publishing ${tag}`)
+          '
+
+      - name: Publish the package
+        run: npm publish --workspace @rkfg/dsh-web-browser --access public --provenance

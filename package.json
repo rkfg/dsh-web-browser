@@ -1,0 +1,18 @@
+{
+  "name": "dsh-web-browser-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Workspace for the DeepSeek Harness web-browser plugin: one real Chrome behind web_search, web_fetch and the browser tools.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/@rkfg/*"
+  ],
+  "devDependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.5"
+  },
+  "scripts": {
+    "lint": "bash scripts/lint.sh",
+    "check": "bash scripts/check.sh",
+    "install:profile": "bash scripts/install.sh"
+  }
+}
