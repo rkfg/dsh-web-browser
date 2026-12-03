@@ -25,7 +25,9 @@
 
 import { spawn } from 'node:child_process'
 import { createConnection } from 'node:net'
+import { createRequire } from 'node:module'
 import { appendFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // The MCP client is imported where it is used, not at module scope: the heuristics below
@@ -34,6 +36,23 @@ import { fileURLToPath } from 'node:url'
 
 /** The plugin directory — the bridge log and the playwright-mcp output live next to it. */
 export const PLUGIN_DIR = fileURLToPath(new URL('.', import.meta.url))
+
+/** Resolution context of the plugin itself, used to locate its own dependency. */
+const requireFromPlugin = createRequire(import.meta.url)
+
+/**
+ * The playwright-mcp CLI to spawn. The package publishes `cli.js` as its bin but keeps it out
+ * of its `exports` map, so the package is located through its manifest and the bin name is read
+ * from there. Splicing a path inside the plugin directory instead only works for a flat install:
+ * a profile installs this plugin with pnpm, where its dependencies are siblings of the package
+ * rather than children of it, and the spliced path does not exist.
+ * @returns the absolute path of the CLI.
+ */
+export function playwrightMcpCli() {
+  const manifest = requireFromPlugin.resolve('@playwright/mcp/package.json')
+  const bin = JSON.parse(readFileSync(manifest, 'utf8')).bin?.['playwright-mcp'] ?? 'cli.js'
+  return join(dirname(manifest), bin)
+}
 
 /**
  * Built-in defaults, i.e. the third and last level of the priority chain
@@ -646,9 +665,9 @@ export class BrowserBridge {
     }
   }
 
-  /** Path of the playwright-mcp CLI inside the plugin. */
+  /** Path of the playwright-mcp CLI, located the way Node locates a dependency. */
   get cliPath() {
-    return `${PLUGIN_DIR}node_modules/@playwright/mcp/cli.js`
+    return playwrightMcpCli()
   }
 
   get endpoint() {

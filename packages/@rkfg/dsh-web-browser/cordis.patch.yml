@@ -1,16 +1,31 @@
 # @rkfg/dsh-web-browser: one real Chrome behind web_search, web_fetch and the browser tools.
 #
-# The layer inserts a single entry. Two rows a reader might expect here are deliberately absent,
-# because both have to agree with the port the user chose for the MCP server:
+# The layer inserts two rows, so a fresh install needs no profile edit at all. The plugin entry
+# carries no config: every value has a default in the bridge, and a profile that wants different
+# values overrides the row. The second row hands the same server to the harness as interactive
+# tools, which is what makes `mcp__browser__*` exist right after the install.
 #
-#   - the `@deepseek-ai/dsh-mcp-client` row that exposes the same server as the interactive
-#     `mcp__browser__*` tools — its `url` names that port, and a wrong port is a silent dead row;
-#   - the `web` row selecting `searchProvider` / `fetchProvider`. Without it the registry holds
-#     several usable providers and `dsh-tool-web` fails a call with WEB_PROVIDER_AMBIGUOUS, so the
-#     choice belongs next to the port it has to match.
+#   - `failOnStartupError: false` keeps the profile booting while the Chrome extension has not
+#     connected yet — the server is the plugin's own child process and starts with it.
+#   - `toolCallTimeoutMs` covers one navigation with all its retries and the wait for a free
+#     lane, which is far longer than an ordinary tool call.
+#   - the url names the default port. A profile that moves the port with `port` overrides this
+#     row as well, and `config` is replaced wholesale: restate every field the row needs.
+#   - one row per `serverName`. A profile that already declares its own client for this server
+#     keeps that row and drops the bundle's, or the namespace is reserved twice and the load
+#     fails.
 #
-# Both blocks are printed by scripts/install.sh and shown in the README. No config values live in
-# this file either: the profile supplies them, the bundle layer only declares the entry.
+# Provider selection is deliberately absent. `dsh-tool-web` pins `searchProvider` and
+# `fetchProvider` from the Web settings page, and the harness keeps that choice per model route;
+# a bundle pinning the browser provider would take search away from every other route.
 - insert:
     - id: web-browser
       name: '@rkfg/dsh-web-browser'
+    - id: web-browser-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: browser
+        transport: streamable-http
+        url: http://localhost:8931/mcp
+        failOnStartupError: false
+        toolCallTimeoutMs: 180000
