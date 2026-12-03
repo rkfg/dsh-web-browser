@@ -1,0 +1,16 @@
+# @rkfg/dsh-web-browser: one real Chrome behind web_search, web_fetch and the browser tools.
+#
+# The layer inserts a single entry. Two rows a reader might expect here are deliberately absent,
+# because both have to agree with the port the user chose for the MCP server:
+#
+#   - the `@deepseek-ai/dsh-mcp-client` row that exposes the same server as the interactive
+#     `mcp__browser__*` tools — its `url` names that port, and a wrong port is a silent dead row;
+#   - the `web` row selecting `searchProvider` / `fetchProvider`. Without it the registry holds
+#     several usable providers and `dsh-tool-web` fails a call with WEB_PROVIDER_AMBIGUOUS, so the
+#     choice belongs next to the port it has to match.
+#
+# Both blocks are printed by scripts/install.sh and shown in the README. No config values live in
+# this file either: the profile supplies them, the bundle layer only declares the entry.
+- insert:
+    - id: web-browser
+      name: '@rkfg/dsh-web-browser'
