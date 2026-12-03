@@ -53,8 +53,8 @@
   ],
   "dependencies": {
     "@deepseek-ai/schemastery": "3.19.0",
-    "@modelcontextprotocol/client": "2.3.1",
-    "@playwright/mcp": "0.0.84"
+    "@modelcontextprotocol/client": "2.4.0",
+    "@playwright/mcp": "0.0.86"
   },
   "scripts": {
     "check": "bash ../../../scripts/check.sh"
