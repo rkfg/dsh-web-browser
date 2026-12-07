@@ -509,6 +509,8 @@ export class BrowserBridge {
     this.storeToken = options.storeToken ?? null
     /** Where the token came from, reported by `status()`; unknown until `resolveToken` runs. */
     this.tokenSource = null
+    /** Whether this bridge started the server it talks to, or found one already listening. */
+    this.serverOwner = null
     this.logTail = []
     this.lastConnectError = null
     try {
@@ -728,6 +730,9 @@ export class BrowserBridge {
       lanes: `${this.lanes.filter((lane) => lane.client).length}/${this.laneLimit}`,
       endpoint: this.endpoint,
       tools: this.toolSchemas.size,
+      // Which server the numbers above describe: one this bridge started, or one it found
+      // listening — only the first carries a token this bridge resolved.
+      server: this.serverOwner ?? 'not started',
       extensionToken: this.token === undefined ? 'not read yet'
         : this.token ? `set (${this.tokenSource})` : 'missing (a Connect click in Chrome is required)',
       lastConnectError: this.lastConnectError,
@@ -747,16 +752,34 @@ export class BrowserBridge {
 
   async #start() {
     if (!this.child || this.child.exitCode !== null) {
+      // The log describes one server relationship, so it is cut where a new one begins — and that
+      // cut has to come before anything is said: resolving the token writes a notice here, and a
+      // cut further down used to erase exactly the line that explained a missing pairing. A
+      // reconnect to a live child keeps that child's history.
+      try {
+        rmSync(`${this.logsPath}`, { force: true })
+      } catch {}
+      // The token is resolved on every relationship, not only on the branch that spawns a server:
+      // the credentials record is read and an environment token is stored here, and the branch
+      // that takes over a live server — the common one after a harness restart, since the relay
+      // outlives the harness on purpose — used to return without ever reaching that code.
+      const token = await this.resolveToken()
       if (!(await portFree(this.port))) {
         // The port is taken: most likely this is a live playwright-mcp of a previous run. Take it
-        // over — the connection to the browser then survives a harness restart.
+        // over — the connection to the browser then survives a harness restart. The pairing token
+        // is baked into that server, so this bridge cannot supply it and the extension waits for
+        // a Connect click: say so before attaching, as nothing else here can tell the two apart.
+        this.serverOwner = 'took over'
+        this.log(
+          `a playwright-mcp is already listening on ${this.endpoint}, attaching to it; it was not started` +
+          ` by this bridge, so its pairing token is not the ${
+            token ? `one this bridge holds (${this.tokenSource})` : 'one this bridge is missing'
+          }`,
+        )
         await this.#waitListening(5_000)
         try {
           await this.#connectClient()
-          if (this.toolSchemas.has('browser_navigate')) {
-            this.log(`taking over the server already running on ${this.endpoint}`)
-            return this
-          }
+          if (this.toolSchemas.has('browser_navigate')) return this
         } catch {}
         throw new Error(
           `port ${this.port} is held by a process that is not playwright-mcp; free it or set the bridge port`,
@@ -765,11 +788,17 @@ export class BrowserBridge {
       await this.#spawnServer()
     }
     await this.#waitListening()
+    // A server this bridge started can still lose the race for the port: the child exits with
+    // EADDRINUSE and the client below then attaches to whoever is listening. That is a takeover.
+    if (this.child && this.child.exitCode !== null) this.serverOwner = 'took over'
+    else if (this.child) this.serverOwner = 'spawned'
     await this.#connectClient()
     return this
   }
 
   async #spawnServer() {
+    // Resolved by #start() before the branches; this returns the memo, so the two paths cannot
+    // disagree about which token the server is handed.
     const token = await this.resolveToken()
     const args = [
       this.cliPath,
@@ -786,9 +815,6 @@ export class BrowserBridge {
       // host:port, otherwise it answers 403 «Access is only allowed at …».
       `--allowed-hosts=localhost:${this.port},127.0.0.1:${this.port}`,
     ]
-    try {
-      rmSync(`${this.logsPath}`, { force: true })
-    } catch {}
     this.log(`starting playwright-mcp: ${args.slice(1).join(' ')}`)
     const child = spawn(process.execPath, args, {
       cwd: PLUGIN_DIR,
@@ -867,7 +893,10 @@ export class BrowserBridge {
           const tools = await client.listTools()
           this.toolSchemas.clear()
           for (const tool of tools.tools) this.toolSchemas.set(tool.name, tool)
-          this.log(`connected: ${this.toolSchemas.size} browser tools on ${this.endpoint}`)
+          this.log(
+            `connected: ${this.toolSchemas.size} browser tools on ${this.endpoint}` +
+            ` · server ${this.serverOwner ?? 'unknown'} · token ${this.tokenSource ?? 'not resolved'}`,
+          )
         }
         this.lastConnectError = null
         return

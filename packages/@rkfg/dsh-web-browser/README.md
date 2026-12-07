@@ -120,6 +120,8 @@ once with the variable set covers every later start.
 
 Where it comes from: open the «Playwright Extension» popup in Chrome; it shows the token the server expects. Copy it once. When the token matches, the extension connects by itself; when it does not, the connection waits for a **Connect** click in that popup — a safe fallback, and the reason a missing token is not fatal.
 
+Which of the two it is, the bridge log says: the connect line names the server and where the token came from. `server spawned · token credentials` pairs without a click. `server took over` means the relay on that port was started by an earlier run — the relay outlives the harness on purpose, so this is the common case after a restart — and no token this bridge holds can pair it: the token is baked into the running server, so that process has to be stopped for the bridge to start its own.
+
 The token is never printed, never written to the bridge log, and never sent anywhere but the local relay on `127.0.0.1`. It lives in the profile's credentials store rather than beside the installed package, so neither a reinstall nor a different installer layout moves it or loses it — and a copy of it in a repository is still a copy of your browser.
 
 The server binds `127.0.0.1` only and checks the `Host` header (`--allowed-hosts`), so another machine cannot use the relay. Anything on this machine that can reach the port can drive the browser — that is the trust model of a real browser, and it is why the port is configurable.
